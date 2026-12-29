@@ -61,6 +61,70 @@ pip install .
 solve the problem, make sure your installed pytorch version uses the **SAME** cuda version as in your system
 level. For example, if your system level cuda is 11.8, make sure to install pytorch 2.x.x+cu118.
 
+### Windows native CUDA build for RTX 5060 Ti
+
+The following setup was validated on Windows with an RTX 5060 Ti:
+
+| Component | Validated version |
+| --- | --- |
+| NVIDIA CUDA Toolkit | 12.8.1, `nvcc` 12.8.93 |
+| Visual Studio Build Tools | 2022, MSVC 19.44.35230 |
+| Python | 3.12.10 |
+| PyTorch | 2.11.0+cu128 |
+| GPU target | `sm_120` |
+
+Install Visual Studio 2022 Build Tools with the **Desktop development with C++** workload, then install
+[CUDA Toolkit 12.8](https://developer.nvidia.com/cuda-12-8-0-download-archive). The CUDA Toolkit and PyTorch
+CUDA runtime versions should stay on the same 12.8 release line.
+
+Create the Python environment and install the runtime dependencies:
+
+```powershell
+py -3.12 -m venv .venv-cu128
+.\.venv-cu128\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+python -m pip install pyyaml tensorboard tqdm open3d matplotlib sympy fsspec networkx ninja
+```
+
+Build the official CUDA voxelization extension from an **x64 Native Tools** environment. The batch commands
+below set the compiler environment, target `sm_120`, and place temporary compiler files in a normal writable
+directory:
+
+```bat
+@echo off
+call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\Tools\VsDevCmd.bat" -arch=x64
+set CUDA_HOME=C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8
+set CUDA_PATH=%CUDA_HOME%
+set PATH=%CUDA_HOME%\bin;%CUDA_HOME%\libnvvp;%PATH%
+set TORCH_CUDA_ARCH_LIST=12.0
+set DISTUTILS_USE_SDK=1
+set MAX_JOBS=2
+set TEMP=%CD%\native_tmp
+set TMP=%CD%\native_tmp
+if not exist "%TEMP%" mkdir "%TEMP%"
+python setup.py build_ext --inplace
+```
+
+Verify that the compiled extension is selected instead of the PyTorch fallback:
+
+```powershell
+python -c "import torch, model.ops.voxel_module as vm; print(torch.__version__, torch.version.cuda); print(torch.cuda.get_device_name(0)); print(vm.VOXELIZATION_BACKEND)"
+```
+
+The final line should print `cuda_extension`. A missing CUDA Toolkit or MSVC installation causes the build to
+stop before the extension is created. The repository includes a PyTorch fallback for machines that only have a
+CUDA-enabled PyTorch wheel, but the native build check requires `cuda_extension`.
+
+Run the complete example with the native backend:
+
+```powershell
+$env:PYTHONPATH = (Get-Location)
+$env:MPLBACKEND = "Agg"
+python -m example.precompute_coefficients
+python -m example.mppi_unicycle
+```
+
 ## Dataset
 
 Our dataset can be downloaded at: [google drive](https://drive.google.com/file/d/1VMmWyQ_ksL-tIpy2Lo-wDjLWZEKfvsBo/view?usp=sharing).
