@@ -2,7 +2,65 @@
 
 import torch
 import torch.nn as nn
-from model.ops.voxel_op import hard_voxelize
+
+try:
+    from model.ops.voxel_op import hard_voxelize
+    VOXELIZATION_BACKEND = "cuda_extension"
+except (ImportError, OSError):
+    VOXELIZATION_BACKEND = "torch_fallback"
+
+    def hard_voxelize(points,
+                      voxels,
+                      coors,
+                      num_points_per_voxel,
+                      voxel_size,
+                      coors_range,
+                      max_points,
+                      max_voxels,
+                      ndim,
+                      deterministic=True):
+        """Fallback hard voxelizer implemented with native PyTorch ops.
+
+        The official CUDA extension is preferred when it is available. This
+        path keeps the same output contract so the model can be tested on a
+        machine with a PyTorch CUDA wheel but without a local CUDA Toolkit.
+        """
+        del ndim, deterministic
+
+        device = points.device
+        voxel_size = torch.as_tensor(voxel_size, dtype=points.dtype, device=device)
+        coors_range = torch.as_tensor(coors_range, dtype=points.dtype, device=device)
+        grid_size = torch.floor(
+            (coors_range[3:] - coors_range[:3]) / voxel_size
+        ).to(torch.int64)
+
+        point_coors = torch.floor(
+            (points[:, :3] - coors_range[:3]) / voxel_size
+        ).to(torch.int64)
+        valid = ((point_coors >= 0) & (point_coors < grid_size)).all(dim=1)
+        point_coors = point_coors[valid]
+        valid_points = points[valid]
+
+        if point_coors.numel() == 0:
+            return torch.zeros((), dtype=torch.int32, device=device)
+
+        unique_coors, inverse = torch.unique(
+            point_coors, dim=0, sorted=True, return_inverse=True
+        )
+        num_voxels = min(int(unique_coors.shape[0]), int(max_voxels))
+        keep = inverse < num_voxels
+        inverse = inverse[keep]
+        valid_points = valid_points[keep]
+
+        for voxel_index in range(num_voxels):
+            voxel_points = valid_points[inverse == voxel_index]
+            point_count = min(int(voxel_points.shape[0]), int(max_points))
+            if point_count:
+                voxels[voxel_index, :point_count] = voxel_points[:point_count]
+                num_points_per_voxel[voxel_index] = point_count
+
+        coors[:num_voxels] = unique_coors[:num_voxels].to(coors.dtype)
+        return torch.tensor(num_voxels, dtype=torch.int32, device=device)
 
 
 class _Voxelization(torch.autograd.Function):
