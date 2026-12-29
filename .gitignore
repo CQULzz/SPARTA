@@ -143,6 +143,7 @@ celerybeat.pid
 .env
 .envrc
 .venv
+.venv-cu128/
 env/
 venv/
 ENV/
@@ -205,6 +206,10 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+
+# Local example downloads and generated map artifacts
+example_download/
+example/*.npy
 
 # Marimo
 marimo/_static/
